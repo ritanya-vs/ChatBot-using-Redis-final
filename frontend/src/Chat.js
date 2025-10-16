@@ -9,6 +9,8 @@ const Chat = ({ sessionToken }) => {
   const [unreadCounts, setUnreadCounts] = useState({});
   const wsManagerRef = useRef(null);
   const [username, setUsername] = useState("");
+  const [contactStatuses, setContactStatuses] = useState({});
+
 
   useEffect(() => {
     const fetchUsername = async () => {
@@ -27,6 +29,54 @@ const Chat = ({ sessionToken }) => {
       fetchUsername();
     }
   }, [sessionToken]);
+
+  useEffect(() => {
+    const fetchStatuses = async () => {
+      const updatedStatuses = {};
+
+      for (const contact of contacts) {
+        try {
+          const res = await fetch(`http://localhost:8000/status/${contact}`);
+          const data = await res.json();
+          updatedStatuses[contact] = data;
+        } catch (err) {
+          console.error(`Error fetching status for ${contact}`, err);
+        }
+      }
+
+      setContactStatuses(updatedStatuses);
+    };
+
+    if (contacts.length > 0) {
+      fetchStatuses();
+    }
+
+    const interval = setInterval(fetchStatuses, 5000);
+    return () => clearInterval(interval);
+  }, [contacts]);
+
+  
+  useEffect(() => {
+    const fetchContacts = async () => {
+      if (!sessionToken || !username) return;
+      
+      try {
+        const usersResponse = await fetch("http://localhost:8000/auth/users");
+        const usersData = await usersResponse.json();
+        
+        const initialContacts = usersData.users.filter(user => user !== username);
+        setContacts(initialContacts);
+
+      } catch (error) {
+        console.error("Failed to fetch contacts:", error);
+      }
+    };
+
+    if (sessionToken) {
+      fetchContacts();
+    }
+  }, [sessionToken,username]);
+
 
   useEffect(() => {
     wsManagerRef.current = new WebSocketManager(sessionToken, (msg) => {
@@ -88,7 +138,10 @@ const Chat = ({ sessionToken }) => {
     <div style={styles.container}>
       <div style={styles.sidebar}>
       <h3 style={{ marginBottom: "10px" }}>👤 {username ? `Logged in as ${username}` : "Loading..."}</h3>
-        {contacts.map((contact) => (
+      {contacts.map((contact) => {
+        const status = contactStatuses[contact];
+
+        return (
           <div
             key={contact}
             onClick={() => openChat(contact)}
@@ -98,12 +151,22 @@ const Chat = ({ sessionToken }) => {
                 contact === activeChat ? "#d1f0c1" : "transparent",
             }}
           >
-            {contact}
+            <div style={{ fontWeight: "bold" }}>{contact}</div>
+            <div style={{ fontSize: "12px", color: "gray" }}>
+              {status?.online
+                ? "Online"
+                : status?.last_seen
+                ? `Last seen: ${status.last_seen}`
+                : "Loading..."}
+            </div>
+
             {unreadCounts[contact] > 0 && (
               <span style={styles.unread}>{unreadCounts[contact]}</span>
             )}
           </div>
-        ))}
+        );
+      })}
+
       </div>
 
       <div style={styles.chatSection}>
